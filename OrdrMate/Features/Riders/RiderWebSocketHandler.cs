@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OrdrMate.Features.Orders.Delivery.Dtos;
 using OrdrMate.Features.Riders.Dtos;
-using OrdrMate.Features.Riders.GeoLocation.Dtos;
+using OrdrMate.Features.Riders.GeoLocation;
 using OrdrMate.Sockets;
 
 namespace OrdrMate.Features.Riders;
