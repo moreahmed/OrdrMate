@@ -6,6 +6,7 @@ public class CustomerProfileModule : IModule
 {
     public void Register(IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        throw new NotImplementedException();
+        services.AddScoped<CustomerProfileService>();
+        services.AddScoped<CustomerProfileRepo>();
     }
 }

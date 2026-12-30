@@ -17,7 +17,7 @@ namespace OrdrMate.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.15")
+                .HasAnnotation("ProductVersion", "10.0.8")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -38,6 +38,50 @@ namespace OrdrMate.Migrations
                     b.HasIndex("BranchId");
 
                     b.ToTable("ItemAvailabilities");
+                });
+
+            modelBuilder.Entity("OrdrMate.Features.Orders.Delivery.Delivery", b =>
+                {
+                    b.Property<string>("OrderId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AssignedRiderId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DropoffAddress")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<float>("DropoffLatitude")
+                        .HasColumnType("real");
+
+                    b.Property<float>("DropoffLongitude")
+                        .HasColumnType("real");
+
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PickupAddress")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<float>("PickupLatitude")
+                        .HasColumnType("real");
+
+                    b.Property<float>("PickupLongitude")
+                        .HasColumnType("real");
+
+                    b.Property<string>("RecipientName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RecipientPhone")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("OrderId");
+
+                    b.ToTable("Delivery");
                 });
 
             modelBuilder.Entity("OrdrMate.Features.Preport.PickupReport", b =>
@@ -70,6 +114,28 @@ namespace OrdrMate.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("PickupReports");
+                });
+
+            modelBuilder.Entity("OrdrMate.Features.Profiles.Customer.CustomerProfile", b =>
+                {
+                    b.Property<string>("CustomerId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
+
+                    b.HasKey("CustomerId");
+
+                    b.ToTable("CustomerProfiles");
                 });
 
             modelBuilder.Entity("OrdrMate.Features.Shifts.BranchShift", b =>
@@ -128,7 +194,7 @@ namespace OrdrMate.Migrations
                     b.Property<TimeSpan>("StartWorkingHour")
                         .HasColumnType("interval");
 
-                    b.Property<bool[]>("WorkingDays")
+                    b.PrimitiveCollection<bool[]>("WorkingDays")
                         .IsRequired()
                         .HasColumnType("boolean[]");
 
@@ -360,6 +426,9 @@ namespace OrdrMate.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("DeliveryId")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsPaid")
                         .HasColumnType("boolean");
 
@@ -377,6 +446,9 @@ namespace OrdrMate.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<decimal>("SubtotalAmount")
+                        .HasColumnType("numeric");
 
                     b.Property<string>("TableReservationId")
                         .HasColumnType("text");
@@ -707,6 +779,28 @@ namespace OrdrMate.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("OrdrMate.Features.Orders.Delivery.Delivery", b =>
+                {
+                    b.HasOne("OrdrMate.Models.Order", "Order")
+                        .WithOne("Delivery")
+                        .HasForeignKey("OrdrMate.Features.Orders.Delivery.Delivery", "OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("OrdrMate.Features.Profiles.Customer.CustomerProfile", b =>
+                {
+                    b.HasOne("OrdrMate.Models.User", "User")
+                        .WithOne()
+                        .HasForeignKey("OrdrMate.Features.Profiles.Customer.CustomerProfile", "CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("OrdrMate.Models.Branch", b =>
                 {
                     b.HasOne("OrdrMate.Models.User", "BranchManager")
@@ -996,6 +1090,8 @@ namespace OrdrMate.Migrations
 
             modelBuilder.Entity("OrdrMate.Models.Order", b =>
                 {
+                    b.Navigation("Delivery");
+
                     b.Navigation("OrderItems");
 
                     b.Navigation("Payment");
