@@ -15,7 +15,7 @@ public class CacheRepo<T>(IConnectionMultiplexer redis)
         {
             return default;
         }
-        return JsonSerializer.Deserialize<T>(value!);
+        return JsonSerializer.Deserialize<T>((string)value);
     }
 
     public async Task SetAsync(string key, T value, TimeSpan expiry = default)
