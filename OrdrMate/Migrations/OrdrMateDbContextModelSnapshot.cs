@@ -174,6 +174,9 @@ namespace OrdrMate.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("DeliveryEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<TimeSpan>("EndWorkingHour")
                         .HasColumnType("interval");
 
@@ -194,7 +197,10 @@ namespace OrdrMate.Migrations
                     b.Property<TimeSpan>("StartWorkingHour")
                         .HasColumnType("interval");
 
-                    b.PrimitiveCollection<bool[]>("WorkingDays")
+                    b.Property<bool>("TakeAwayEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool[]>("WorkingDays")
                         .IsRequired()
                         .HasColumnType("boolean[]");
 
