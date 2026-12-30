@@ -268,7 +268,6 @@ public class OrdrMateDbContext(DbContextOptions<OrdrMateDbContext> options)
             .HasForeignKey(ic => ic.ItemId)
             .OnDelete(DeleteBehavior.Cascade);
 
-
         modelBuilder.Entity<Delivery>().HasKey(d => d.OrderId);
         modelBuilder.Entity<Delivery>()
             .HasOne(d => d.Order)
