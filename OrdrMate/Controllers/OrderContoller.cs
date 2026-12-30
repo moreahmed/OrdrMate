@@ -1,7 +1,11 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OrdrMate.DTOs.Order;
+using OrdrMate.DTOs.Table;
+using OrdrMate.Features.CashierOrder;
+using OrdrMate.Features.Orders.ShareReservation.Enums;
 using OrdrMate.Managers;
 using OrdrMate.Services;
 using OrdrMate.Utils;
@@ -14,24 +18,30 @@ public class OrderController : ControllerBase
 {
 
     private readonly OrderService _orderService;
+    private readonly CashierOrderService _cashierOrderService;
     private readonly BranchService _branchService;
     private readonly OrderManager _orderManager;
     private readonly IAuthorizationService _authorizationService;
     private readonly GeoMaps _geoMaps;
+    private readonly IWebHostEnvironment _env;
 
     public OrderController(
         OrderService orderService,
+        CashierOrderService cashierOrderService,
         BranchService branchService,
         IAuthorizationService authorizationService,
         OrderManager orderManager,
-        GeoMaps geoMaps
+        GeoMaps geoMaps,
+        IWebHostEnvironment env
         )
     {
         _orderService = orderService;
+        _cashierOrderService = cashierOrderService;
         _branchService = branchService;
         _authorizationService = authorizationService;
         _orderManager = orderManager;
         _geoMaps = geoMaps;
+        _env = env;
     }
 
     [HttpPost]
@@ -40,14 +50,14 @@ public class OrderController : ControllerBase
     {
         try
         {
-            
+
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userId))
                 return Forbid("User ID not found in claims.");
 
 
             placeOrderDto.CustomerId = userId;
-            
+
             var branch = await _branchService.GetBranchById(placeOrderDto.BranchId);
 
             if (!TimeService.CheckWithinTimeInterval(branch.StartWorkingHour, branch.EndWorkingHour, branch.WorkingDays))
@@ -62,8 +72,9 @@ public class OrderController : ControllerBase
                 branch.Longitude
             );
 
-            if (distance > 50)
+            if (distance > 50 && !_env.IsDevelopment())
             {
+                Console.WriteLine($"[BranchController]: Coordinates: ({placeOrderDto.Latitude}, {placeOrderDto.Longitude}), Branch: ({branch.Latitude}, {branch.Longitude}), Distance: {distance} km");
                 return Forbid($"Order cannot be placed. Distance is {distance:F2} km, which exceeds the 50 km limit.");
             }
 
@@ -492,6 +503,117 @@ public class OrderController : ControllerBase
         catch (Exception ex)
         {
             return StatusCode(500, $"An error occurred while marking the order as paid: {ex.Message}");
+        }
+    }
+    [HttpPut("cancel/{orderId}")]
+    [Authorize(Roles = "Customer")]
+    public async Task<IActionResult> CancelOrder(string orderId)
+    {
+        var result = await _orderService.CancelOrderAsync(orderId);
+        if (!result)
+            return NotFound(new { message = "Order not found or already cancelled." });
+
+        return Ok(new { message = "Order cancelled successfully." });
+    }
+
+    [HttpPost("create-order")]
+    [Authorize(Roles = "BranchManager")]
+    public async Task<ActionResult<OrderIntentDto>> CreateOrderForBranchManager([FromBody] PlaceOrderDto placeOrderDto)
+    {
+        try
+        {
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+                return Forbid("User ID not found in claims.");
+
+            placeOrderDto.CustomerId = userId;
+
+            var orderIntent = await _cashierOrderService.CreateOrderForCashier(placeOrderDto);
+            if (orderIntent == null)
+            {
+                return BadRequest("Failed to create order. Please check your order details.");
+            }
+
+            return CreatedAtAction(nameof(CreateOrderForBranchManager), new { id = orderIntent.OrderIntentId }, orderIntent);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"An error occurred while processing your request: {ex.Message}");
+        }
+    }
+
+    [HttpGet("reservation/{reservationId}")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme + ",ShareReservationJwt")]
+    public async Task<ActionResult<IEnumerable<OrderDto>>> GetOrdersByReservationId(string reservationId)
+    {
+        try
+        {
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrEmpty(userId))
+                return Forbid("User ID not found in claims.");
+
+            var authorizationResult = await _authorizationService.AuthorizeAsync(User, reservationId, AuthPolicies.TableReservationAccess);
+
+            if (!authorizationResult.Succeeded)
+                return Forbid("You do not have access to this reservation's orders.");
+
+            var orders = await _orderService.GetOrdersByReservationId(reservationId);
+
+            if (orders == null || !orders.Any())
+                return NotFound($"No orders found for reservation ID {reservationId}.");
+
+            return Ok(orders);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"An error occurred while retrieving orders for reservation ID {reservationId}: {ex.Message}");
+        }
+    }
+
+    [HttpGet("get-reservation/{orderId}")]
+    public async Task<ActionResult<TableReservationDto>> GetReservationByOrderId(string orderId)
+    {
+        try
+        {
+            var reservation = await _orderService.GetReservationByOrderId(orderId);
+            if (reservation == null)
+                return NotFound($"No reservation found for order ID {orderId}.");
+
+            return Ok(reservation);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"An error occurred while retrieving reservation for order ID {orderId}: {ex.Message}");
+        }
+    }
+
+    [HttpPost("add-order-to-reservation")]
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme + ",ShareReservationJwt")]
+    public async Task<ActionResult<OrderDto>> AddOrder([FromBody] PlaceOrderDto request)
+    {
+        try
+        {
+            var reservationId = User.FindFirst("reservationId")?.Value;
+            if (string.IsNullOrEmpty(reservationId))
+            {
+                return BadRequest(new { Message = "Invalid reservation ID." });
+            }
+
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+            {
+                return Forbid("User ID not found in claims.");
+            }
+
+            request.CustomerId = userId;
+
+            var result = await _orderService.CreateOrderIntent(request, reservationId);
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { ex.Message });
         }
     }
 }

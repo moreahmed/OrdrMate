@@ -6,6 +6,7 @@ using OrdrMate.Sockets;
 using OrdrMate.DTOs.Order;
 using OrdrMate.Services;
 using OrdrMate.DTOs.Item;
+using OrdrMate.Enums;
 
 namespace OrdrMate.Managers;
 
@@ -37,6 +38,7 @@ public class OrderManager
         OrderEvents.OrderReady += OnOrderReady;
         BranchEvents.KitchenUpdate += OnKitchenUpdate;
         OrderEvents.OrderInProgress += OnOrderInProgress;
+        OrderEvents.OrderCancelled += OnOrderCancelled;
 
         _initialized = true;
     }
@@ -110,7 +112,7 @@ public class OrderManager
                 Item = item
             });
 
-            await _branchOrdersSocketHandler.SendToBranch(branchId, json);
+            await _branchOrdersSocketHandler.SendTo(branchId, json);
         }
 
         var orderRepo = _scopeFactory.CreateScope().ServiceProvider.GetRequiredService<IOrderRepo>();
@@ -123,10 +125,21 @@ public class OrderManager
             IsBeingPrepared = restaurantManager?.IsOrderInProcess(orderItems[0].OrderId),
         });
 
-        await _branchOrdersSocketHandler.SendToBranch(branchId, jsonOrder);
+        await _branchOrdersSocketHandler.SendTo(branchId, jsonOrder);
 
     }
 
+    private void OnOrderCancelled(string branchId, string orderId)
+    {
+        var branch = restaurantManagers.GetValueOrDefault(branchId);
+        if (branch == null)
+        {
+            Console.WriteLine($"No branch found with ID {branchId}. Cannot cancel order {orderId}.");
+            return;
+        }
+
+        branch.RemoveOrder(orderId);
+    }
     public NextInQueueDto CheckPreparedInQueue(string branchId, string kitchenName, int kitchenUnitId)
     {
         try
@@ -238,7 +251,7 @@ public class OrderManager
         {
             var cloudMessaging = scope.ServiceProvider.GetRequiredService<CloudMessaging>();
             var firebaseToken = await cloudMessaging.GetTokenByUserId(order.CustomerId);
-            
+
             if (string.IsNullOrEmpty(firebaseToken))
             {
                 Console.WriteLine($"No Firebase token found for customer with ID {order.CustomerId}.");
@@ -255,7 +268,7 @@ public class OrderManager
             Console.WriteLine($"Error sending notification for order {orderId}: {ex.Message}");
         }
 
-        await _branchOrdersSocketHandler.SendToBranch(branchId, json);
+        await _branchOrdersSocketHandler.SendTo(branchId, json);
 
     }
 
@@ -264,9 +277,10 @@ public class OrderManager
         using var scope = _scopeFactory.CreateScope();
         var orderRepo = scope.ServiceProvider.GetRequiredService<IOrderRepo>();
 
-        Console.WriteLine($"Order {orderId} is in progress.");
-        var branchId = restaurantManagers.FirstOrDefault(x => x.Value.IsOrderInProcess(orderId)).Key;
+        var branchId = orderRepo.GetOrderById(orderId).Result?.BranchId;
 
+        Console.WriteLine($"[OrderManager]: order in branch {branchId} is in progress.");
+    
         if (branchId == null)
         {
             Console.WriteLine($"No branch found for order {orderId}.");
@@ -309,7 +323,7 @@ public class OrderManager
             Console.WriteLine($"Error sending notification for order {orderId}: {ex.Message}");
         }
 
-        _branchOrdersSocketHandler.SendToBranch(branchId, json).Wait();
+        _branchOrdersSocketHandler.SendTo(branchId, json).Wait();
     }
 
     public List<QueueItem> GetItemQueues(string branchId)
@@ -327,4 +341,29 @@ public class OrderManager
 
         return itemQueues;
     }
+
+    public async Task SetOrderReady(string orderId)
+    {
+        try
+        {
+            var orderRepo = _scopeFactory.CreateScope().ServiceProvider.GetRequiredService<IOrderRepo>();
+
+            var branchId = orderRepo.GetOrderById(orderId).Result?.BranchId;
+
+            if (branchId == null)
+            {
+                throw new Exception($"No branch found for order {orderId}.");
+            }
+
+            await orderRepo.SetOrderStatus(orderId, OrderStatus.Ready);
+
+            restaurantManagers[branchId].RemoveOrder(orderId);
+            OnOrderReady(orderId);
+        }
+        catch (Exception ex)
+        {
+            throw new Exception($"Error setting order {orderId} as ready: {ex.Message}", ex);
+        }
+    }
+
 }
